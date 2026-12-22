@@ -1,3 +1,4 @@
+
 name: Build EDK2 Developer Setup MSI
 
 on:
@@ -12,13 +13,44 @@ permissions:
 
 jobs:
   build:
-    name: Validate and build Windows x64 MSI
+    name: Build Windows x64 MSI
     runs-on: windows-2022
     timeout-minutes: 30
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+      - name: Download repository source
+        shell: pwsh
+        env:
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $url = "https://api.github.com/repos/$env:REPOSITORY/zipball/$env:COMMIT_SHA"
+
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+            "X-GitHub-Api-Version" = "2022-11-28"
+          }
+
+          Invoke-WebRequest `
+            -Uri $url `
+            -Headers $headers `
+            -OutFile source.zip
+
+          Expand-Archive source.zip -DestinationPath source -Force
+
+          $folder = Get-ChildItem source -Directory |
+            Select-Object -First 1
+
+          if (-not $folder) {
+            throw "Source archive is empty."
+          }
+
+          Get-ChildItem $folder.FullName -Force |
+            Move-Item -Destination .
+
+          Remove-Item source, source.zip -Recurse -Force
 
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
@@ -50,8 +82,10 @@ jobs:
             [ref]$parseErrors
           )
 
-          if ($parseErrors -and $parseErrors.Count -gt 0) {
-            $parseErrors | ForEach-Object { Write-Error $_.Message }
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object {
+              Write-Error $_.Message
+            }
             throw "Setup.ps1 contains PowerShell syntax errors."
           }
 
@@ -64,14 +98,15 @@ jobs:
       - name: Create output directory
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          New-Item -ItemType Directory -Force -Path dist |
+            Out-Null
 
       - name: Build MSI
         shell: pwsh
         run: |
-          wix build "installer/Product.wxs" `
+          wix build installer/Product.wxs `
             -arch x64 `
-            -o "dist/EDK2-Developer-Setup.msi"
+            -o dist/EDK2-Developer-Setup.msi
 
       - name: Verify MSI
         shell: pwsh
@@ -79,16 +114,14 @@ jobs:
           $msi = "dist/EDK2-Developer-Setup.msi"
 
           if (-not (Test-Path $msi -PathType Leaf)) {
-            throw "MSI was not created: $msi"
+            throw "MSI was not created."
           }
 
-          $item = Get-Item $msi
-          if ($item.Length -le 0) {
+          if ((Get-Item $msi).Length -le 0) {
             throw "MSI exists but is empty."
           }
 
-          Write-Host "Created $($item.FullName)"
-          Write-Host "Size: $($item.Length) bytes"
+          Write-Host "MSI created successfully."
 
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v4
