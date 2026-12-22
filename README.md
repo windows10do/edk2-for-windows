@@ -1,67 +1,107 @@
 # EDK2 Developer Setup
 
-A Windows x64 MSI that installs a small dependency-manager application. When the manager is opened, it scans the computer and installs missing development tools. It also clones EDK II, prepares the Python build environment, compiles BaseTools, and can build the OVMF X64 firmware target.
+A Windows x64 setup manager for preparing an EDK II development environment.
+The MSI is built by GitHub Actions; when launched on the target PC, the setup
+manager checks for prerequisites and installs missing components.
 
-## Included checks and installers
+## What it manages
 
-| Component | How it is handled |
-|---|---|
-| Python 3.13 | Installed with WinGet when missing |
-| Git | Installed with WinGet when missing |
-| NASM | Installed with WinGet when missing |
-| LLVM Clang and Clang++ | Installed with WinGet when missing |
-| MSYS2 UCRT64 GCC and G++ | MSYS2 is installed with WinGet; GCC/G++ are installed with pacman |
-| Visual Studio 2022 C++ Build Tools | Installed with WinGet when missing; includes the recommended C++ toolchain components |
-| iASL | Downloads the last ACPICA Windows binary package (2025-08-07) when missing |
-| EDK II | Cloned from `https://github.com/tianocore/edk2.git`; submodules initialized |
+- Windows Package Manager (`winget`)
+- Git
+- Python 3
+- NASM
+- LLVM/Clang and Clang++
+- MSYS2 with GCC and G++
+- ACPICA `iasl` (if configured in the setup script)
+- EDK II source and submodules
+- EDK II BaseTools
+- Optional OVMF X64 build using the Visual Studio toolchain
 
-## Important notes
+> Important: `winget` is a prerequisite manager, not a prerequisite that can
+> always be assumed to exist. `src/Setup.ps1` must call its `Ensure-WinGet`
+> bootstrap function before using `winget`. On supported Windows versions,
+> this function should first check `Get-Command winget.exe`, then install or
+> repair Microsoft's **App Installer** package when absent, and finally
+> re-check `winget --version`. The setup must stop with a clear error if the
+> Windows edition cannot install App Installer or the machine is offline.
+>
+> Do not attempt to install WinGet by downloading an arbitrary executable.
+> WinGet is distributed as part of Microsoft's App Installer package.
+> App Installer may also require its framework dependencies on older Windows
+> installations.
 
-- The MSI installs the manager, not a giant offline copy of every compiler. The manager downloads missing packages when it is run.
-- Windows x64 and administrator permission are required.
-- Windows Package Manager (`winget`, distributed through Microsoft App Installer) and an internet connection are required for dependency installation.
-- Visual Studio 2022 C++ Build Tools is included because it is the straightforward native Windows toolchain for the `VS2022` EDK II build target.
-- GCC/G++ from MSYS2 and Clang are installed as additional compiler toolchains. Their presence does not mean every EDK II platform automatically supports every compiler configuration.
-- ACPICA discontinued publishing Windows binary packages after 2026-09-30. The manager therefore uses the final published Windows iASL binary package from 2025-08-07. Treat it as a legacy optional tool and verify whether a project requires a newer ASL compiler.
-- The installer does not silently modify existing tool installations. It only installs components that fail the manager's detection checks. Machine PATH and `NASM_PREFIX` are configured after installation. Uninstalling the MSI removes the manager, not shared compilers or the EDK II workspace.
-- A reboot or a new terminal window may be needed after Visual Studio or compiler installation so Windows processes pick up the changed environment.
-
-## Build the MSI on GitHub Actions
-
-1. Create a GitHub repository and push this project to the `main` branch.
-2. Open **Actions**.
-3. Run **Build EDK2 Developer Setup MSI**, or push a commit to `main`.
-4. Download the `EDK2-Developer-Setup-MSI` artifact from the completed workflow run.
-
-The workflow compiles `EDK2-Developer-Setup.msi` using WiX Toolset 7 and checks the PowerShell source for syntax errors before packaging it.
-
-## Install and use
-
-1. Install `EDK2-Developer-Setup.msi`.
-2. Open **EDK2 Developer Setup** from the Start menu. Approve the UAC prompt.
-3. Click **Install missing dependencies**.
-4. Click **Clone / update EDK II** to fetch the source and prepare its Python virtual environment.
-5. Click **Build BaseTools**.
-6. Click **Build OVMF X64** to compile `OvmfPkg/OvmfPkgX64.dsc` with the VS2022 toolchain.
-
-Default EDK II workspace: `C:\EDK2\edk2`
-
-Python virtual environment: `C:\EDK2\venv`
-
-Log file: `%ProgramData%\EDK2DeveloperSetup\setup.log`
-
-## Project layout
+## Repository layout
 
 ```text
 EDK2-Developer-Setup/
-├── .github/workflows/build.yml
+├── .github/
+│   └── workflows/
+│       └── build.yml
+├── installer/
+│   └── Product.wxs
 ├── src/
 │   ├── Setup.ps1
 │   └── Launch-Setup.cmd
-├── Product.wxs
 └── README.md
 ```
 
-## License and trademarks
+The workflow below expects `installer/Product.wxs`, `src/Setup.ps1`, and
+`src/Launch-Setup.cmd`. If your WiX source is named `Product.wxs` at the
+repository root instead, change the `wix build` input path in `build.yml`.
 
-EDK II is maintained by TianoCore and is not owned by this project. Visual Studio, Python, Git, LLVM, NASM, MSYS2, and ACPICA retain their respective licenses and trademarks. This installer is an independent community setup utility.
+## Build the MSI with GitHub Actions
+
+1. Push the repository to GitHub.
+2. Open **Actions**.
+3. Select **Build EDK2 Developer Setup MSI**.
+4. Choose **Run workflow**, or push to the `main` branch.
+5. Download the `EDK2-Developer-Setup-MSI` artifact from the completed run.
+
+The workflow validates the PowerShell setup script, builds the MSI with WiX,
+checks that the output exists, and uploads it as a workflow artifact.
+
+## WinGet bootstrap behavior
+
+The setup engine should follow this order:
+
+1. Check whether `winget.exe` is available.
+2. If available, run `winget --version` and continue.
+3. If missing, check whether Microsoft App Installer can be provisioned on
+   this Windows installation.
+4. Install/repair App Installer using Microsoft's supported distribution
+   mechanism and required framework dependencies.
+5. Refresh the process PATH / app execution alias visibility.
+6. Check `winget.exe` and `winget --version` again.
+7. If still unavailable, stop and display an actionable error instead of
+   silently skipping dependency installation.
+
+A machine without internet access cannot download missing dependencies.
+For managed or restricted PCs, an administrator may need to provision App
+Installer through the Microsoft Store or an organization-approved package
+deployment method.
+
+## Important implementation notes
+
+- The MSI installs the setup manager; it is not an offline bundle of every
+  compiler and SDK.
+- The setup script runs on the user's PC and performs prerequisite detection.
+- Check each tool independently. For GCC and G++, verify both `gcc --version`
+  and `g++ --version`; do not assume one executable guarantees the other.
+- Refresh environment variables after installations. A new process may be
+  required for updated PATH entries and App Execution Aliases.
+- Use pinned, trusted package identifiers and verify installer exit codes.
+- EDK II toolchain support depends on the selected platform and build target.
+  Installing GCC and Clang does not make every EDK II platform buildable with
+  every compiler. The workflow's MSI build does not itself compile OVMF.
+- Run the setup manager with administrator privileges only when required.
+  Do not disable PowerShell execution policy machine-wide.
+
+## Local MSI build
+
+Install the .NET SDK and WiX CLI, then run from the repository root:
+
+```powershell
+dotnet tool install --global wix --version 7.0.1
+wix --version
+wix build installer/Product.wxs -arch x64 -o dist/EDK2-Developer-Setup.msi
+```
