@@ -1,0 +1,46 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="EDK2 Developer Setup"
+      Manufacturer="Rayan"
+      Version="$(var.ProductVersion)"
+      UpgradeCode="A82D8C20-51A4-4B65-AE30-102938475610"
+      Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of EDK2 Developer Setup is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="EDK2 Developer Setup" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="EDK2 Developer Setup" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="MainComponents" Directory="INSTALLFOLDER">
+      <Component Id="ManagerFiles" Guid="*">
+        <File Id="SetupScript" Source="src\Setup.ps1" KeyPath="yes" />
+        <File Id="LauncherScript" Source="src\Launch-Setup.cmd" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="ShortcutComponents" Directory="ApplicationProgramsFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut
+            Id="StartMenuShortcut"
+            Name="EDK2 Developer Setup"
+            Description="Install EDK II development tools and build OVMF"
+            Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe"
+            Arguments="-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]Setup.ps1&quot;"
+            WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveStartMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKLM" Key="Software\Rayan\EDK2DeveloperSetup" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="EDK2 Developer Setup" Level="1">
+      <ComponentGroupRef Id="MainComponents" />
+      <ComponentGroupRef Id="ShortcutComponents" />
+    </Feature>
+  </Package>
+</Wix>
